@@ -244,7 +244,7 @@ var DNAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---------- helpers ---------- */
-var APP_VERSION = '16';
+var APP_VERSION = '17';
 function checkForUpdate() {
   if (/[?&](code|error)=/.test(location.search)) return; // returning from Kroger sign-in
   fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
@@ -473,7 +473,7 @@ function renderList() {
     '<button class="btn small" onclick="addItem()">Add</button></div>';
   var nSel = S.shopping.filter(function (i) { return i.checked; }).length;
   var nSent = S.shopping.filter(function (i) { return i.sent; }).length;
-  if (S.shopping.length) out += '<div class="kbar"><div class="t"><b>Order from Kroger</b><br><span class="small muted">Check the things you need, then tap Send to Kroger at the bottom. You\'ll see the brand for each one and can change it before anything goes to your cart.' +
+  if (S.shopping.length) out += '<div class="kbar"><div class="t"><b>Order from Kroger</b><br><span class="small muted">Check the things you need, then tap the blue button at the bottom. Next you\'ll see the brand for each one and can change it. Nothing goes to your cart until you say so.' +
     (nSent ? ' ' + nSent + ' already in your cart.' : '') + '</span></div></div>';
   out += '<div class="row small muted listbar" style="margin:0 2px 4px;flex-wrap:nowrap;white-space:nowrap"><span>' + nSel + ' checked</span>' +
     '<button class="btn ghost small" onclick="checkAll(true)">Check all</button>' + (nSel ? '<button class="btn ghost small" onclick="checkAll(false)">Clear</button>' : '') +
@@ -497,7 +497,7 @@ function renderList() {
     }).join('') + '</div>';
   });
   out += '<div style="height:70px"></div><div class="ksend"><button class="btn kroger block" onclick="openKroger()" ' + (nSel ? '' : 'disabled') + '>' +
-    (nSel ? '🛒 Send ' + nSel + ' item' + (nSel === 1 ? '' : 's') + ' to Kroger' : 'Check items to send to Kroger') + '</button></div>';
+    (nSel ? '🛒 Next: check brands for ' + nSel + ' item' + (nSel === 1 ? '' : 's') : 'Check items to send to Kroger') + '</button></div>';
   return out;
 }
 function checkAll(on) {
