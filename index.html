@@ -155,6 +155,8 @@
   .qty button { width: 30px; height: 30px; border-radius: 9px; border: 1px solid #d8ccbf; background: #fff; font-size: 17px; }
   .qty b { min-width: 18px; text-align: center; }
   .qty .btn { white-space: nowrap; }
+  button.amt { border: 0; background: #f6eadf; color: #b5532e; font: inherit; font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 8px; margin-left: 2px; }
+  button.amt.edited { background: #fff1c9; color: #8a5a00; }
   .kopt { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 12px; border: 1px solid transparent; }
   .kopt.on { border-color: #1f5fb4; background: #eef4fc; }
   .kopt img, .kopt .noimg { width: 46px; height: 46px; object-fit: contain; border-radius: 8px; background: #f6f2ec; flex: none; }
@@ -227,7 +229,7 @@ var DNAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---------- helpers ---------- */
-var APP_VERSION = '11';
+var APP_VERSION = '12';
 function checkForUpdate() {
   if (/[?&](code|error)=/.test(location.search)) return; // returning from Kroger sign-in
   fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
@@ -471,8 +473,8 @@ function renderList() {
     if (isP && !S.showPantry) return;
     out += '<div class="group">' + items.map(function (i) {
       return '<div class="item ' + (i.checked ? 'done' : '') + '" onclick="toggleItem(\'' + esc(i.key) + '\')"><div class="cb">' + (i.checked ? '✓' : '') + '</div>' +
-        '<div style="flex:1"><div><span class="inm">' + esc(i.item) + '</span>' + (i.amount ? ' <span class="iam">' + esc(i.amount) + '</span>' : '') + '</div>' +
-        '<div class="ifor">' + esc(i.forRecipes) + '</div></div>' +
+        '<div style="flex:1"><div><span class="inm">' + esc(i.item) + '</span> ' + amtBtn(i, '') + '</div>' +
+        '<div class="ifor">' + esc(i.forRecipes) + (i.original ? ' · recipes call for ' + esc(i.original) : '') + '</div></div>' +
         (i.custom ? '<button class="x" onclick="event.stopPropagation();removeItem(\'' + esc(i.key) + '\')">×</button>' : '') + '</div>';
     }).join('') + '</div>';
   });
@@ -864,6 +866,30 @@ function saveSettings() {
   api('apiSaveSettings', obj).then(function (s) { S.settings = s; closeSheet(); render(); toast('Settings saved'); }).catch(fail);
 }
 
+/* ---------- change an amount ---------- */
+function amtBtn(i, back) {
+  return '<button class="amt' + (i.original ? ' edited' : '') + '" onclick="event.stopPropagation();editAmount(\'' + esc(i.key) + '\',\'' + back + '\')">' +
+    (i.amount ? esc(i.amount) : 'amount') + ' ✎</button>';
+}
+function editAmount(key, back) {
+  var i = S.shopping.filter(function (x) { return x.key === key; })[0]; if (!i) return;
+  S._amtBack = back;
+  var b = '<p class="muted" style="margin-top:0">How much do you need to buy? If you already have some at home, take that off.</p>' +
+    (i.original || i.amount ? '<p class="small muted">Recipes this week call for <b>' + esc(i.original || i.amount) + '</b>.</p>' : '') +
+    '<input id="amtIn" class="in" value="' + esc(i.amount) + '" placeholder="e.g. 2 lb" onkeydown="if(event.key===\'Enter\')saveAmount(\'' + esc(key) + '\')">' +
+    '<button class="btn block" style="margin-top:12px" onclick="saveAmount(\'' + esc(key) + '\')">Save</button>' +
+    (i.original ? '<button class="btn ghost block" style="margin-top:6px" onclick="saveAmount(\'' + esc(key) + '\',true)">Put back ' + esc(i.original) + '</button>' : '') +
+    '<button class="btn ghost block" style="margin-top:6px" onclick="amountDone()">Cancel</button>';
+  openSheet(i.item, b);
+  setTimeout(function () { var el = $('amtIn'); if (el) { el.focus(); el.select(); } }, 250);
+}
+function saveAmount(key, reset) {
+  api('apiSetItemAmount', S.ws, key, reset ? '' : $('amtIn').value, !!reset).then(function (list) { S.shopping = list; amountDone(); }).catch(fail);
+}
+function amountDone() {
+  if (S._amtBack === 'kroger') krogerSelectRender(true); else { closeSheet(); render(); }
+}
+
 /* ---------- start over ---------- */
 function startOver() {
   if (!confirm('Clear this week\'s dinners and pick your nights again?')) return;
@@ -940,12 +966,12 @@ function krogerSelect() {
   S.shopping.forEach(function (i) { if (!i.checked && !i.pantry) K.sel[i.key] = true; });
   krogerSelectRender();
 }
-function krogerSelectRender() {
+function krogerSelectRender(fresh) {
   var buy = S.shopping.filter(function (i) { return !i.pantry; }), pan = S.shopping.filter(function (i) { return i.pantry; });
   var row = function (i) {
     var on = !!K.sel[i.key];
     return '<div class="item ' + (on ? 'on' : '') + '" onclick="K.sel[\'' + esc(i.key) + '\']=!K.sel[\'' + esc(i.key) + '\'];krogerSelectRender()"><div class="cb">' + (on ? '✓' : '') + '</div>' +
-      '<div style="flex:1"><span class="inm">' + esc(i.item) + '</span>' + (i.amount ? ' <span class="iam">' + esc(i.amount) + '</span>' : '') + '</div></div>';
+      '<div style="flex:1"><span class="inm">' + esc(i.item) + '</span> ' + amtBtn(i, 'kroger') + '</div></div>';
   };
   var n = Object.keys(K.sel).filter(function (k) { return K.sel[k]; }).length;
   var b = '<p class="small muted" style="margin-top:0">Store: ' + esc(S.kStatus.storeName) + '. Pick what you want Kroger to bring. Next you\'ll check each product.</p>' +
@@ -955,7 +981,7 @@ function krogerSelectRender() {
     (pan.length ? '<div class="sec">Check you have it</div><div class="group">' + pan.map(row).join('') + '</div>' : '') + '</div>' +
     '<button class="btn kroger block" style="position:sticky;bottom:10px;margin-top:14px" onclick="krogerMatch()" ' + (n ? '' : 'disabled') + '>Find ' + n + ' item' + (n === 1 ? '' : 's') + ' at Kroger</button>';
   var body = document.querySelector('#sheet .body');
-  if (body && $('sheet').classList.contains('open') && document.querySelector('#sheet .ksel')) { var y = body.parentNode.scrollTop; body.innerHTML = b; body.parentNode.scrollTop = y; }
+  if (!fresh && body && $('sheet').classList.contains('open') && document.querySelector('#sheet .ksel')) { var y = body.parentNode.scrollTop; body.innerHTML = b; body.parentNode.scrollTop = y; }
   else openSheet('Send to Kroger', b);
 }
 function krogerMatch() {
