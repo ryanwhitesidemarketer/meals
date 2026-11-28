@@ -141,6 +141,25 @@
   ul.ing { padding-left: 20px; margin: 0; }
   ul.ing li { margin: 5px 0; }
   ol.steps { padding-left: 22px; margin: 0; }
+  .kbar { display: flex; align-items: center; gap: 10px; background: #eaf2fb; border: 1px solid #c9dcf2; border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; }
+  .kbar .t { flex: 1; font-size: 14px; line-height: 1.3; }
+  .btn.kroger { background: #1f5fb4; }
+  .kp { display: flex; gap: 10px; align-items: center; background: #fff; border: 1px solid var(--line, #eadfd3); border-radius: 14px; padding: 10px; margin: 8px 0; }
+  .kp.skip { opacity: .45; }
+  .kp img, .kp .noimg { width: 58px; height: 58px; object-fit: contain; border-radius: 8px; background: #f6f2ec; flex: none; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .kp .mid { flex: 1; min-width: 0; }
+  .kp .li { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #8a7a6a; }
+  .kp .pn { font-size: 14px; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .kp .ps { font-size: 12px; color: #8a7a6a; }
+  .qty { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .qty button { width: 30px; height: 30px; border-radius: 9px; border: 1px solid #d8ccbf; background: #fff; font-size: 17px; }
+  .qty b { min-width: 18px; text-align: center; }
+  .qty .btn { white-space: nowrap; }
+  .kopt { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 12px; border: 1px solid transparent; }
+  .kopt.on { border-color: #1f5fb4; background: #eef4fc; }
+  .kopt img, .kopt .noimg { width: 46px; height: 46px; object-fit: contain; border-radius: 8px; background: #f6f2ec; flex: none; }
+  .ksel .item .cb { border-color: #1f5fb4; }
+  .ksel .item.on .cb { background: #1f5fb4; }
   ol.steps li { margin: 8px 0; }
   .note { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 14px; color: #5a4a3a; }
   .alert { background: #fde8e4; color: #8c2a14; border-radius: 12px; padding: 10px 12px; font-size: 14px; font-weight: 600; margin: 8px 0; }
@@ -208,8 +227,9 @@ var DNAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---------- helpers ---------- */
-var APP_VERSION = '10';
+var APP_VERSION = '11';
 function checkForUpdate() {
+  if (/[?&](code|error)=/.test(location.search)) return; // returning from Kroger sign-in
   fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
     if (v && v.version && v.version !== APP_VERSION) location.replace(location.pathname + '?v=' + v.version);
   }).catch(function () {});
@@ -267,6 +287,7 @@ function boot() {
   }).then(function () {
     render();
     if (S.pending) runImports();
+    krogerReturn();
   }).catch(fail);
 }
 
@@ -382,6 +403,7 @@ function renderWeek() {
   out += '<div class="row" style="margin-top:6px"><button class="btn secondary" style="flex:1" onclick="planWeek()">Re-plan week</button>' +
     (w.confirmed ? '<button class="btn" style="flex:1" onclick="setTab(\'list\')">Shopping list</button>'
                  : '<button class="btn" style="flex:1" onclick="confirmWeek()">Confirm week</button>') + '</div>';
+  if (!w.confirmed) out += '<div style="text-align:center;margin-top:8px"><button class="btn ghost small" onclick="startOver()">Start over and pick nights again</button></div>';
   return out;
 }
 
@@ -433,6 +455,8 @@ function renderList() {
   var out = '<div class="row" style="margin-bottom:10px"><input id="addItem" class="in" placeholder="Add an item (milk, bread...)" onkeydown="if(event.key===\'Enter\')addItem()">' +
     '<button class="btn small" onclick="addItem()">Add</button></div>';
   var left = S.shopping.filter(function (i) { return !i.checked && !i.pantry; }).length;
+  if (S.shopping.length) out += '<div class="kbar"><div class="t"><b>Order from Kroger</b><br><span class="small muted">Pick items, check the products, then they go to your Kroger cart to review.</span></div>' +
+    '<button class="btn kroger small" onclick="openKroger()">🛒 Send</button></div>';
   out += '<div class="row small muted" style="margin:0 2px 4px"><span>' + left + ' to get</span><span class="spacer"></span>' +
     '<button class="btn ghost small" onclick="copyList()">Copy list</button><button class="btn ghost small" onclick="rebuildList()">Rebuild</button></div>';
   var sections = [];
@@ -820,21 +844,169 @@ function openSettings() {
     return '<option value="' + n + '" ' + (String(n) === setting('no_repeat_weeks') ? 'selected' : '') + '>' + n + ' week' + (n > 1 ? 's' : '') + '</option>';
   }).join('') + '</select>';
   b += '<label class="f">Most nights per protein each week</label><input id="s_caps" class="in" value="' + esc(setting('protein_caps')) + '">';
-  b += '<div class="two"><div><label class="f">Plan next week on</label><select id="s_day" class="in">' + opts(['Saturday', 'Sunday'], setting('plan_day') || 'Saturday') + '</select></div>' +
+  b += '<div class="two"><div><label class="f">Remind me to plan on</label><select id="s_day" class="in">' + opts(['Saturday', 'Sunday'], setting('plan_day') || 'Saturday') + '</select></div>' +
     '<div><label class="f">At</label><select id="s_hour" class="in">' + [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(function (h) {
       return '<option value="' + h + '" ' + (String(h) === setting('plan_hour') ? 'selected' : '') + '>' + ((h % 12) || 12) + (h < 12 ? ' am' : ' pm') + '</option>';
     }).join('') + '</select></div></div>';
-  b += '<label class="f">Email the new menu to (comma separated)</label><input id="s_mail" class="in" type="email" multiple value="' + esc(setting('notify_emails')) + '">';
+  b += '<p class="small muted">Nothing gets planned automatically. If next week is still empty at this time, you get a reminder email to pick your nights.</p>';
+  b += '<label class="f">Email reminders and menus to (comma separated)</label><input id="s_mail" class="in" type="email" multiple value="' + esc(setting('notify_emails')) + '">';
   b += '<label class="f">Never auto-plan recipes containing</label><input id="s_alg" class="in" value="' + esc(setting('avoid_allergens')) + '">';
   b += '<button class="btn block" style="margin-top:18px" onclick="saveSettings()">Save settings</button>';
+  b += '<div class="sec" style="margin-top:22px">Kroger</div><div id="kset" class="small muted">Checking…</div>';
   b += '<p class="small muted" style="margin-top:16px">Everything is stored in a Google Sheet you can open and edit: <a target="_blank" rel="noopener" href="' + esc(S.sheetUrl) + '">open the sheet</a>. On iPhone, tap Share then Add to Home Screen to keep this app one tap away.</p>';
   openSheet('Settings', b);
+  api('apiKrogerStatus').then(function (st) { S.kStatus = st; var el = $('kset'); if (el) el.innerHTML = krogerSettingsHtml(st); }).catch(function () { });
 }
 function saveSettings() {
   var days = []; Array.prototype.forEach.call(document.querySelectorAll('#cdays label'), function (l, i) { if (l.classList.contains('on')) days.push(DSHORT[i]); });
   var obj = { crockpot_days: days.join(', '), no_repeat_weeks: $('s_rep').value, protein_caps: $('s_caps').value,
     plan_day: $('s_day').value, plan_hour: $('s_hour').value, notify_emails: $('s_mail').value, avoid_allergens: $('s_alg').value };
   api('apiSaveSettings', obj).then(function (s) { S.settings = s; closeSheet(); render(); toast('Settings saved'); }).catch(fail);
+}
+
+/* ---------- start over ---------- */
+function startOver() {
+  if (!confirm('Clear this week\'s dinners and pick your nights again?')) return;
+  api('apiClearWeek', S.ws).then(function (w) { S.week = w; S.cookSel = null; S.shopping = null; render(); }).catch(fail);
+}
+
+/* ---------- Kroger ---------- */
+var K = { step: 'select', sel: {}, rows: [], status: null };
+function krogerSettingsHtml(st) {
+  if (!st.configured) return 'Not set up yet. Ryan needs to add the Kroger app keys first.';
+  var h = '<div>Store: <b>' + (st.storeName ? esc(st.storeName) : 'none picked') + '</b> <button class="btn ghost small" onclick="closeSheet();krogerStorePicker()">' + (st.storeName ? 'Change' : 'Pick store') + '</button></div>';
+  h += '<div style="margin-top:6px">Account: <b>' + (st.connected ? 'connected' : 'not connected') + '</b> ' +
+    (st.connected ? '<button class="btn ghost small" onclick="krogerDisconnect()">Disconnect</button>' : '<button class="btn ghost small" onclick="krogerConnect()">Connect</button>') + '</div>';
+  return h;
+}
+function krogerDisconnect() {
+  api('apiKrogerDisconnect').then(function (st) { S.kStatus = st; var el = $('kset'); if (el) el.innerHTML = krogerSettingsHtml(st); toast('Kroger disconnected'); }).catch(fail);
+}
+function openKroger() {
+  openSheet('Send to Kroger', '<div class="loading"><span class="spin"></span></div>');
+  api('apiKrogerStatus').then(function (st) {
+    S.kStatus = st;
+    if (!st.configured) return openSheet('Send to Kroger', '<p>Kroger isn\'t hooked up yet. Ryan has to finish a one-time setup (Kroger developer keys) before this button works.</p><button class="btn block" onclick="closeSheet()">OK</button>');
+    if (!st.storeId) return krogerStorePicker(true);
+    if (!st.connected) return krogerConnectScreen();
+    krogerSelect();
+  }).catch(function (e) { closeSheet(); fail(e); });
+}
+function krogerConnectScreen() {
+  openSheet('Connect Kroger', '<p>Sign in to your Kroger account once so the app can add items to your cart. You\'ll come right back here.</p>' +
+    '<p class="small muted">The app can only add to your cart. It can\'t check out or pay.</p>' +
+    '<button class="btn kroger block" onclick="krogerConnect()">Sign in with Kroger</button>');
+}
+function krogerConnect() {
+  try { localStorage.setItem('kroger_after', 'send'); } catch (e) { }
+  api('apiKrogerAuthUrl').then(function (u) { location.href = u; }).catch(fail);
+}
+function krogerReturn() {
+  var q = new URLSearchParams(location.search);
+  var code = q.get('code'), state = q.get('state'), err = q.get('error');
+  if (!code && !err) return;
+  history.replaceState(null, '', location.pathname);
+  if (err) return toast('Kroger sign-in was cancelled.', 4000);
+  api('apiKrogerConnect', code, state).then(function (st) {
+    S.kStatus = st; toast('Kroger connected');
+    var after = ''; try { after = localStorage.getItem('kroger_after') || ''; localStorage.removeItem('kroger_after'); } catch (e) { }
+    if (after === 'send') { setTab('list'); setTimeout(openKroger, 300); }
+  }).catch(fail);
+}
+function krogerStorePicker(thenSend) {
+  K.thenSend = !!thenSend;
+  openSheet('Pick your Kroger store', '<label class="f">ZIP code</label><div class="row"><input id="kzip" class="in" inputmode="numeric" maxlength="5" placeholder="43026" onkeydown="if(event.key===\'Enter\')krogerFindStores()">' +
+    '<button class="btn small" onclick="krogerFindStores()">Find</button></div><div id="kstores" style="margin-top:10px"></div>');
+  setTimeout(function () { var z = $('kzip'); if (z) z.focus(); }, 250);
+}
+function krogerFindStores() {
+  var box = $('kstores'); box.innerHTML = '<div class="loading"><span class="spin"></span></div>';
+  api('apiKrogerStores', $('kzip').value).then(function (list) {
+    K.stores = list;
+    box.innerHTML = list.length ? list.map(function (l, i) {
+      return '<div class="kopt" onclick="krogerPickStore(' + i + ')" style="cursor:pointer"><div class="mid"><div class="pn"><b>' + esc(l.name) + '</b></div><div class="ps">' + esc(l.address) + '</div></div><span>›</span></div>';
+    }).join('') : '<p class="muted">No stores found near that ZIP.</p>';
+  }).catch(function (e) { box.innerHTML = ''; fail(e); });
+}
+function krogerPickStore(i) {
+  var l = K.stores[i];
+  api('apiKrogerSetStore', l.id, l.name).then(function (st) {
+    S.kStatus = st; toast('Store set: ' + l.name);
+    if (K.thenSend) { if (!st.connected) krogerConnectScreen(); else krogerSelect(); } else closeSheet();
+  }).catch(fail);
+}
+function krogerSelect() {
+  K.sel = {};
+  S.shopping.forEach(function (i) { if (!i.checked && !i.pantry) K.sel[i.key] = true; });
+  krogerSelectRender();
+}
+function krogerSelectRender() {
+  var buy = S.shopping.filter(function (i) { return !i.pantry; }), pan = S.shopping.filter(function (i) { return i.pantry; });
+  var row = function (i) {
+    var on = !!K.sel[i.key];
+    return '<div class="item ' + (on ? 'on' : '') + '" onclick="K.sel[\'' + esc(i.key) + '\']=!K.sel[\'' + esc(i.key) + '\'];krogerSelectRender()"><div class="cb">' + (on ? '✓' : '') + '</div>' +
+      '<div style="flex:1"><span class="inm">' + esc(i.item) + '</span>' + (i.amount ? ' <span class="iam">' + esc(i.amount) + '</span>' : '') + '</div></div>';
+  };
+  var n = Object.keys(K.sel).filter(function (k) { return K.sel[k]; }).length;
+  var b = '<p class="small muted" style="margin-top:0">Store: ' + esc(S.kStatus.storeName) + '. Pick what you want Kroger to bring. Next you\'ll check each product.</p>' +
+    '<div class="row small" style="margin-bottom:6px"><button class="btn ghost small" onclick="S.shopping.forEach(function(i){if(!i.pantry)K.sel[i.key]=true});krogerSelectRender()">Select all</button>' +
+    '<button class="btn ghost small" onclick="K.sel={};krogerSelectRender()">Clear</button></div>' +
+    '<div class="ksel"><div class="group">' + buy.map(row).join('') + '</div>' +
+    (pan.length ? '<div class="sec">Check you have it</div><div class="group">' + pan.map(row).join('') + '</div>' : '') + '</div>' +
+    '<button class="btn kroger block" style="position:sticky;bottom:10px;margin-top:14px" onclick="krogerMatch()" ' + (n ? '' : 'disabled') + '>Find ' + n + ' item' + (n === 1 ? '' : 's') + ' at Kroger</button>';
+  var body = document.querySelector('#sheet .body');
+  if (body && $('sheet').classList.contains('open') && document.querySelector('#sheet .ksel')) { var y = body.parentNode.scrollTop; body.innerHTML = b; body.parentNode.scrollTop = y; }
+  else openSheet('Send to Kroger', b);
+}
+function krogerMatch() {
+  var items = S.shopping.filter(function (i) { return K.sel[i.key]; }).map(function (i) { return { key: i.key, item: i.item, amount: i.amount }; });
+  openSheet('Check products', '<div class="loading"><span class="spin"></span><p class="small muted">Finding ' + items.length + ' items at Kroger…</p></div>');
+  api('apiKrogerMatch', items).then(function (rows) {
+    K.rows = rows.map(function (r) { return { r: r, pick: r.options.length ? 0 : -1, qty: r.qty || 1, skip: !r.options.length, open: false }; });
+    krogerReviewRender();
+  }).catch(function (e) { closeSheet(); fail(e); });
+}
+function money(n) { return n ? '$' + Number(n).toFixed(2) : ''; }
+function kImg(o) { return o && o.image ? '<img src="' + esc(o.image) + '" loading="lazy" referrerpolicy="no-referrer">' : '<div class="noimg">🛒</div>'; }
+function krogerReviewRender() {
+  var total = 0, n = 0;
+  var b = '<p class="small muted" style="margin-top:0">Tap Change to pick a different product. Your picks are remembered for next time.</p>';
+  b += K.rows.map(function (x, idx) {
+    var o = x.r.options[x.pick];
+    if (!x.skip && o) { n++; if (o.price) total += o.price * x.qty; }
+    var h = '<div class="kp ' + (x.skip ? 'skip' : '') + '">' + kImg(o) + '<div class="mid"><div class="li">' + esc(x.r.item) + (x.r.amount ? ' · ' + esc(x.r.amount) : '') + '</div>';
+    if (!o) h += '<div class="pn">No match found</div><div class="ps">' + esc(x.r.error || 'Add this one in the Kroger app.') + '</div>';
+    else h += '<div class="pn">' + esc(o.description) + '</div><div class="ps">' + esc([o.size, money(o.price), o.remembered ? 'your usual' : ''].filter(String).join(' · ')) + '</div>';
+    if (o) h += '<div class="qty"><button onclick="krogerQty(' + idx + ',-1)">−</button><b>' + x.qty + '</b><button onclick="krogerQty(' + idx + ',1)">+</button><span class="spacer"></span>' +
+      (x.r.options.length > 1 ? '<button class="btn ghost small" style="width:auto;height:auto" onclick="K.rows[' + idx + '].open=!K.rows[' + idx + '].open;krogerReviewRender()">' + (x.open ? 'Close' : 'Change') + '</button>' : '') +
+      '<button class="btn ghost small" style="width:auto;height:auto" onclick="K.rows[' + idx + '].skip=!K.rows[' + idx + '].skip;krogerReviewRender()">' + (x.skip ? 'Add back' : 'Skip') + '</button></div>';
+    h += '</div></div>';
+    if (x.open) h += '<div style="margin:-2px 0 10px">' + x.r.options.map(function (op, j) {
+      return '<div class="kopt ' + (j === x.pick ? 'on' : '') + '" onclick="K.rows[' + idx + '].pick=' + j + ';K.rows[' + idx + '].open=false;K.rows[' + idx + '].skip=false;krogerReviewRender()">' + kImg(op) +
+        '<div class="mid"><div class="pn">' + esc(op.description) + '</div><div class="ps">' + esc([op.size, money(op.price), op.remembered ? 'your usual' : ''].filter(String).join(' · ')) + '</div></div></div>';
+    }).join('') + '</div>';
+    return h;
+  }).join('');
+  b += '<div style="position:sticky;bottom:10px;margin-top:14px"><button class="btn kroger block" onclick="krogerAdd()" ' + (n ? '' : 'disabled') + '>Add ' + n + ' to Kroger cart' + (total ? ' (about ' + money(total) + ')' : '') + '</button></div>';
+  var sh = $('sheet'), y = sh.scrollTop;
+  openSheet('Check products', b); sh.scrollTop = y;
+}
+function krogerQty(i, d) { var x = K.rows[i]; x.qty = Math.max(1, Math.min(24, x.qty + d)); krogerReviewRender(); }
+function krogerAdd() {
+  var picks = K.rows.filter(function (x) { return !x.skip && x.r.options[x.pick]; }).map(function (x) {
+    var o = x.r.options[x.pick];
+    return { key: x.r.key, upc: o.upc, quantity: x.qty, description: o.description, brand: o.brand, size: o.size, image: o.image };
+  });
+  openSheet('Sending to Kroger', '<div class="loading"><span class="spin"></span></div>');
+  api('apiKrogerAddToCart', picks).then(function (res) {
+    openSheet('In your Kroger cart', '<div class="empty" style="padding:10px 0"><div class="emo">✅</div><h3>' + res.added + ' item' + (res.added === 1 ? '' : 's') + ' added</h3>' +
+      '<p class="muted">Open your Kroger cart to review, pick a pickup or delivery time, and check out.</p>' +
+      '<a class="btn kroger block" href="' + esc(res.cartUrl) + '" target="_blank" rel="noopener">Open Kroger cart</a>' +
+      '<button class="btn ghost block" style="margin-top:8px" onclick="closeSheet()">Done</button></div>');
+  }).catch(function (e) {
+    if (String(e && e.message) === 'KROGER_NOT_CONNECTED') return krogerConnectScreen();
+    openSheet('Check products', ''); krogerReviewRender(); fail(e);
+  });
 }
 
 boot();
