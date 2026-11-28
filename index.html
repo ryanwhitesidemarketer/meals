@@ -167,6 +167,7 @@
   .kopt { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 12px; border: 1px solid transparent; }
   .kopt.on { border-color: #1f5fb4; background: #eef4fc; }
   .kopt.na { opacity: .5; }
+  .btn.kchg { width: auto; height: auto; background: #fff; color: #1f5fb4; border: 1.5px solid #1f5fb4; white-space: nowrap; }
   .listbar .btn { padding-left: 6px; padding-right: 6px; }
   .kchange { margin: -2px 0 12px; padding: 10px; background: #fff; border: 1px solid #d9e4f2; border-radius: 14px; }
   .kchange .row { margin-bottom: 6px; }
@@ -243,7 +244,7 @@ var DNAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---------- helpers ---------- */
-var APP_VERSION = '15';
+var APP_VERSION = '16';
 function checkForUpdate() {
   if (/[?&](code|error)=/.test(location.search)) return; // returning from Kroger sign-in
   fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
@@ -472,7 +473,7 @@ function renderList() {
     '<button class="btn small" onclick="addItem()">Add</button></div>';
   var nSel = S.shopping.filter(function (i) { return i.checked; }).length;
   var nSent = S.shopping.filter(function (i) { return i.sent; }).length;
-  if (S.shopping.length) out += '<div class="kbar"><div class="t"><b>Order from Kroger</b><br><span class="small muted">Check the things you need, then tap Send to Kroger at the bottom.' +
+  if (S.shopping.length) out += '<div class="kbar"><div class="t"><b>Order from Kroger</b><br><span class="small muted">Check the things you need, then tap Send to Kroger at the bottom. You\'ll see the brand for each one and can change it before anything goes to your cart.' +
     (nSent ? ' ' + nSent + ' already in your cart.' : '') + '</span></div></div>';
   out += '<div class="row small muted listbar" style="margin:0 2px 4px;flex-wrap:nowrap;white-space:nowrap"><span>' + nSel + ' checked</span>' +
     '<button class="btn ghost small" onclick="checkAll(true)">Check all</button>' + (nSel ? '<button class="btn ghost small" onclick="checkAll(false)">Clear</button>' : '') +
@@ -491,7 +492,7 @@ function renderList() {
     out += '<div class="group">' + items.map(function (i) {
       return '<div class="item ' + (i.checked ? 'on' : '') + (i.sent ? ' sent' : '') + '" onclick="toggleItem(\'' + esc(i.key) + '\')"><div class="cb">' + (i.checked ? '✓' : '') + '</div>' +
         '<div style="flex:1"><div><span class="inm">' + esc(i.item) + '</span> ' + amtBtn(i, '') + '</div>' +
-        '<div class="ifor">' + (i.sent ? '<b class="incart">🛒 In Kroger cart</b> · ' : '') + esc(i.forRecipes) + (i.original ? ' · recipes call for ' + esc(i.original) : '') + '</div></div>' +
+        '<div class="ifor">' + (i.sent ? '<b class="incart">🛒 In Kroger cart</b> · ' : '') + (i.forRecipes ? 'For: ' + esc(i.forRecipes) : '') + (i.original ? ' · recipes call for ' + esc(i.original) : '') + '</div></div>' +
         (i.custom ? '<button class="x" onclick="event.stopPropagation();removeItem(\'' + esc(i.key) + '\')">×</button>' : '') + '</div>';
     }).join('') + '</div>';
   });
@@ -1100,15 +1101,16 @@ function kSub(o) { return esc([o.size, o.unavailable ? 'not at this store right 
 function kImg(o) { return o && o.image ? '<img src="' + esc(o.image) + '" loading="lazy" referrerpolicy="no-referrer">' : '<div class="noimg">🛒</div>'; }
 function krogerReviewRender() {
   var total = 0, n = 0;
-  var b = '<p class="small muted" style="margin-top:0">Tap Change to pick a different product. Your picks are remembered for next time.</p>';
+  var b = '<p class="small muted" style="margin-top:0">Check each brand. Tap <b>Change brand</b> (or the picture) to pick a different one or search for it. Your picks are remembered next time.</p>';
   b += K.rows.map(function (x, idx) {
     var o = x.r.options[x.pick];
     if (!x.skip && o) { n++; if (o.price) total += o.price * x.qty; }
-    var h = '<div class="kp ' + (x.skip ? 'skip' : '') + '">' + kImg(o) + '<div class="mid"><div class="li">' + esc(x.r.item) + (x.r.amount ? ' · ' + esc(x.r.amount) : '') + '</div>';
-    if (!o) h += '<div class="pn">No match found</div><div class="ps">' + esc(x.r.error || 'Add this one in the Kroger app.') + '</div>';
+    var h = '<div class="kp ' + (x.skip ? 'skip' : '') + '"><div onclick="K.rows[' + idx + '].open=!K.rows[' + idx + '].open;krogerReviewRender()">' + kImg(o) + '</div><div class="mid"><div class="li">' + esc(x.r.item) + (x.r.amount ? ' · ' + esc(x.r.amount) : '') + '</div>';
+    if (!o) h += '<div class="pn">No match found</div><div class="ps">' + esc(x.r.error || 'Search for it, or add it in the Kroger app.') + '</div>' +
+      '<div class="qty"><button class="btn kchg small" onclick="K.rows[' + idx + '].open=!K.rows[' + idx + '].open;krogerReviewRender()">' + (x.open ? 'Done' : 'Search Kroger') + '</button></div>';
     else h += '<div class="pn">' + esc(o.description) + '</div><div class="ps">' + kSub(o) + '</div>' + kBadge(o);
     if (o) h += '<div class="qty"><button onclick="krogerQty(' + idx + ',-1)">−</button><b>' + x.qty + '</b><button onclick="krogerQty(' + idx + ',1)">+</button><span class="spacer"></span>' +
-      '<button class="btn ghost small" style="width:auto;height:auto" onclick="K.rows[' + idx + '].open=!K.rows[' + idx + '].open;krogerReviewRender()">' + (x.open ? 'Close' : 'Change') + '</button>' +
+      '<button class="btn kchg small" onclick="K.rows[' + idx + '].open=!K.rows[' + idx + '].open;krogerReviewRender()">' + (x.open ? 'Done' : 'Change brand') + '</button>' +
       '<button class="btn ghost small" style="width:auto;height:auto" onclick="K.rows[' + idx + '].skip=!K.rows[' + idx + '].skip;krogerReviewRender()">' + (x.skip ? 'Add back' : 'Skip') + '</button></div>';
     h += '</div></div>';
     if (x.open) h += '<div class="kchange"><div class="row"><input class="in" id="ks' + idx + '" placeholder="Search Kroger (e.g. panko)" value="' + esc(x.q || '') + '" onkeydown="if(event.key===\'Enter\')krogerFind(' + idx + ')">' +
