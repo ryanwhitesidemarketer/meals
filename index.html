@@ -166,6 +166,13 @@
   button.amt.edited { background: #fff1c9; color: #8a5a00; }
   .kopt { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 12px; border: 1px solid transparent; }
   .kopt.on { border-color: #1f5fb4; background: #eef4fc; }
+  .kopt.na { opacity: .5; }
+  .listbar .btn { padding-left: 6px; padding-right: 6px; }
+  .kchange { margin: -2px 0 12px; padding: 10px; background: #fff; border: 1px solid #d9e4f2; border-radius: 14px; }
+  .kchange .row { margin-bottom: 6px; }
+  .kb { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-top: 3px; }
+  .kb.usual { background: #e3f3e6; color: #23753a; }
+  .kb.pick { background: #e6eefa; color: #1f5fb4; }
   .kopt img, .kopt .noimg { width: 46px; height: 46px; object-fit: contain; border-radius: 8px; background: #f6f2ec; flex: none; }
   .ksel .item .cb { border-color: #1f5fb4; }
   .ksel .item.on .cb { background: #1f5fb4; }
@@ -236,7 +243,7 @@ var DNAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---------- helpers ---------- */
-var APP_VERSION = '14';
+var APP_VERSION = '15';
 function checkForUpdate() {
   if (/[?&](code|error)=/.test(location.search)) return; // returning from Kroger sign-in
   fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
@@ -467,10 +474,10 @@ function renderList() {
   var nSent = S.shopping.filter(function (i) { return i.sent; }).length;
   if (S.shopping.length) out += '<div class="kbar"><div class="t"><b>Order from Kroger</b><br><span class="small muted">Check the things you need, then tap Send to Kroger at the bottom.' +
     (nSent ? ' ' + nSent + ' already in your cart.' : '') + '</span></div></div>';
-  out += '<div class="row small muted" style="margin:0 2px 4px"><span>' + nSel + ' checked</span>' +
+  out += '<div class="row small muted listbar" style="margin:0 2px 4px;flex-wrap:nowrap;white-space:nowrap"><span>' + nSel + ' checked</span>' +
     '<button class="btn ghost small" onclick="checkAll(true)">Check all</button>' + (nSel ? '<button class="btn ghost small" onclick="checkAll(false)">Clear</button>' : '') +
     '<span class="spacer"></span>' +
-    '<button class="btn ghost small" onclick="copyList()">Copy list</button><button class="btn ghost small" onclick="rebuildList()">Rebuild</button></div>';
+    '<button class="btn ghost small" onclick="copyList()">Copy</button><button class="btn ghost small" onclick="rebuildList()">Rebuild</button></div>';
   var sections = [];
   S.shopping.forEach(function (i) { if (sections.indexOf(i.section) < 0) sections.push(i.section); });
   var order = ['Produce', 'Meat & Deli', 'Dairy & Eggs', 'Bread & Refrigerated Dough', 'Frozen', 'Pasta, Rice & Grains', 'Canned, Sauces & Condiments', 'Baking, Oil & Snacks', 'Spices & Seasonings', 'Other', 'Check you have it'];
@@ -1073,14 +1080,23 @@ function krogerSelectRender(fresh) {
   else openSheet('Send to Kroger', b);
 }
 function krogerMatch() {
-  var items = S.shopping.filter(function (i) { return i.checked; }).map(function (i) { return { key: i.key, item: i.item, amount: i.amount }; });
+  var items = S.shopping.filter(function (i) { return i.checked; }).map(function (i) { return { key: i.key, item: i.item, amount: i.amount, section: i.section }; });
   openSheet('Check products', '<div class="loading"><span class="spin"></span><p class="small muted">Finding ' + items.length + ' items at Kroger…</p></div>');
   api('apiKrogerMatch', items).then(function (rows) {
-    K.rows = rows.map(function (r) { return { r: r, pick: r.options.length ? 0 : -1, qty: r.qty || 1, skip: !r.options.length, open: false }; });
+    K.rows = rows.map(function (r) {
+      var first = -1; r.options.some(function (o, j) { if (!o.unavailable) { first = j; return true; } return false; });
+      return { r: r, pick: first, qty: r.qty || 1, skip: first < 0, open: false };
+    });
     krogerReviewRender();
   }).catch(function (e) { closeSheet(); fail(e); });
 }
 function money(n) { return n ? '$' + Number(n).toFixed(2) : ''; }
+function kBadge(o) {
+  if (o.why === 'picked') return '<span class="kb pick">Your pick</span>';
+  if (o.why === 'usual' || o.bought) return '<span class="kb usual">You buy this' + (o.bought > 1 ? ' · ' + o.bought + '×' : '') + '</span>';
+  return '';
+}
+function kSub(o) { return esc([o.size, o.unavailable ? 'not at this store right now' : money(o.price)].filter(String).join(' · ')); }
 function kImg(o) { return o && o.image ? '<img src="' + esc(o.image) + '" loading="lazy" referrerpolicy="no-referrer">' : '<div class="noimg">🛒</div>'; }
 function krogerReviewRender() {
   var total = 0, n = 0;
@@ -1090,20 +1106,33 @@ function krogerReviewRender() {
     if (!x.skip && o) { n++; if (o.price) total += o.price * x.qty; }
     var h = '<div class="kp ' + (x.skip ? 'skip' : '') + '">' + kImg(o) + '<div class="mid"><div class="li">' + esc(x.r.item) + (x.r.amount ? ' · ' + esc(x.r.amount) : '') + '</div>';
     if (!o) h += '<div class="pn">No match found</div><div class="ps">' + esc(x.r.error || 'Add this one in the Kroger app.') + '</div>';
-    else h += '<div class="pn">' + esc(o.description) + '</div><div class="ps">' + esc([o.size, money(o.price), o.remembered ? 'your usual' : ''].filter(String).join(' · ')) + '</div>';
+    else h += '<div class="pn">' + esc(o.description) + '</div><div class="ps">' + kSub(o) + '</div>' + kBadge(o);
     if (o) h += '<div class="qty"><button onclick="krogerQty(' + idx + ',-1)">−</button><b>' + x.qty + '</b><button onclick="krogerQty(' + idx + ',1)">+</button><span class="spacer"></span>' +
-      (x.r.options.length > 1 ? '<button class="btn ghost small" style="width:auto;height:auto" onclick="K.rows[' + idx + '].open=!K.rows[' + idx + '].open;krogerReviewRender()">' + (x.open ? 'Close' : 'Change') + '</button>' : '') +
+      '<button class="btn ghost small" style="width:auto;height:auto" onclick="K.rows[' + idx + '].open=!K.rows[' + idx + '].open;krogerReviewRender()">' + (x.open ? 'Close' : 'Change') + '</button>' +
       '<button class="btn ghost small" style="width:auto;height:auto" onclick="K.rows[' + idx + '].skip=!K.rows[' + idx + '].skip;krogerReviewRender()">' + (x.skip ? 'Add back' : 'Skip') + '</button></div>';
     h += '</div></div>';
-    if (x.open) h += '<div style="margin:-2px 0 10px">' + x.r.options.map(function (op, j) {
-      return '<div class="kopt ' + (j === x.pick ? 'on' : '') + '" onclick="K.rows[' + idx + '].pick=' + j + ';K.rows[' + idx + '].open=false;K.rows[' + idx + '].skip=false;krogerReviewRender()">' + kImg(op) +
-        '<div class="mid"><div class="pn">' + esc(op.description) + '</div><div class="ps">' + esc([op.size, money(op.price), op.remembered ? 'your usual' : ''].filter(String).join(' · ')) + '</div></div></div>';
-    }).join('') + '</div>';
+    if (x.open) h += '<div class="kchange"><div class="row"><input class="in" id="ks' + idx + '" placeholder="Search Kroger (e.g. panko)" value="' + esc(x.q || '') + '" onkeydown="if(event.key===\'Enter\')krogerFind(' + idx + ')">' +
+      '<button class="btn small" onclick="krogerFind(' + idx + ')">Search</button></div>' + (x.busy ? '<div class="loading"><span class="spin"></span></div>' : '') +
+      x.r.options.map(function (op, j) {
+        return '<div class="kopt ' + (j === x.pick ? 'on' : '') + (op.unavailable ? ' na' : '') + '" onclick="' + (op.unavailable ? '' : 'K.rows[' + idx + '].pick=' + j + ';K.rows[' + idx + '].open=false;K.rows[' + idx + '].skip=false;krogerReviewRender()') + '">' + kImg(op) +
+          '<div class="mid"><div class="pn">' + esc(op.description) + '</div><div class="ps">' + kSub(op) + '</div>' + kBadge(op) + '</div></div>';
+      }).join('') + '</div>';
     return h;
   }).join('');
   b += '<div style="position:sticky;bottom:10px;margin-top:14px"><button class="btn kroger block" onclick="krogerAdd()" ' + (n ? '' : 'disabled') + '>Add ' + n + ' to Kroger cart' + (total ? ' (about ' + money(total) + ')' : '') + '</button></div>';
   var sh = $('sheet'), y = sh.scrollTop;
   openSheet('Check products', b); sh.scrollTop = y;
+}
+function krogerFind(i) {
+  var x = K.rows[i], q = ($('ks' + i).value || '').trim(); if (!q) return;
+  x.q = q; x.busy = true; krogerReviewRender();
+  api('apiKrogerSearch', q).then(function (list) {
+    var cur = x.r.options[x.pick];
+    var keep = x.r.options.filter(function (o) { return o.why === 'usual' || o.why === 'picked' || o === cur; });
+    var have = {}; keep.forEach(function (o) { have[o.upc] = 1; });
+    x.r.options = keep.concat(list.filter(function (o) { return !have[o.upc]; }));
+    x.pick = cur ? x.r.options.indexOf(cur) : -1; x.busy = false; krogerReviewRender();
+  }).catch(function (e) { x.busy = false; krogerReviewRender(); fail(e); });
 }
 function krogerQty(i, d) { var x = K.rows[i]; x.qty = Math.max(1, Math.min(24, x.qty + d)); krogerReviewRender(); }
 function krogerAdd() {
